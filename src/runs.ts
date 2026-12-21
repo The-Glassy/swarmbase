@@ -140,11 +140,19 @@ export class RunManager {
     return this.active.has(runId);
   }
 
-  stats(): { activeRuns: number; agentsRunning: number; agentsQueued: number } {
-    return { activeRuns: this.active.size, agentsRunning: this.globalSem.active, agentsQueued: this.globalSem.queued };
+  private draining(): boolean {
+    const path = process.env.SWARMBASE_DRAIN_FILE;
+    if (!path) return false;
+    try { statSync(path); return true; }
+    catch (e) { return (e as NodeJS.ErrnoException).code !== 'ENOENT'; }
+  }
+
+  stats(): { draining: boolean; activeRuns: number; agentsRunning: number; agentsQueued: number } {
+    return { draining: this.draining(), activeRuns: this.active.size, agentsRunning: this.globalSem.active, agentsQueued: this.globalSem.queued };
   }
 
   start(input: StartRunInput): RunMeta {
+    if (this.draining()) throw new Error('maintenance: new runs paused; retry later');
     const meta = this.store.create({
       caller: input.caller.name,
       label: input.label,

@@ -183,3 +183,24 @@ test('caller agent ceiling spans runs and caller per-run ceiling overrides the g
     assert.equal(peakConcurrency(store, meta.id), 1);
   }
 });
+
+test('maintenance rejects new runs while accepted work completes', async () => {
+  const { runs, start, store } = harness();
+  const file = join(root, 'drain');
+  const prev = process.env.SWARMBASE_DRAIN_FILE;
+  try {
+    process.env.SWARMBASE_DRAIN_FILE = file;
+    const { meta, done } = start('return 1');
+    writeFileSync(file, 'owner');
+    assert.equal(runs.stats().draining, true);
+    assert.throws(() => start('return 2'), /maintenance/);
+    await done;
+    assert.equal(store.get(meta.id)?.status, 'completed');
+    assert.equal(runs.stats().activeRuns, 0);
+    rmSync(file);
+    await start('return 3').done;
+  } finally {
+    if (prev === undefined) delete process.env.SWARMBASE_DRAIN_FILE;
+    else process.env.SWARMBASE_DRAIN_FILE = prev;
+  }
+});
